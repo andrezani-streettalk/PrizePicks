@@ -519,7 +519,7 @@ body.previewing .topbar{top:40px}
         <div class="pace-chip" id="paceChip"></div>
       </div>
       <div class="hero-right">
-        <div class="of num" id="budgetVal">$375,000</div>
+        <div class="of num" id="budgetVal">—</div>
         <div class="oflab">Total Budget</div>
       </div>
     </div>
@@ -730,18 +730,19 @@ body.previewing .topbar{top:40px}
 <script>
 /* ===== 1) CONFIG ===== */
 const SUPABASE = { url:"https://qnpnmryrrmijruzoviwp.supabase.co", anon:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFucG5tcnlycm1panJ1em92aXdwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMjkyOTEsImV4cCI6MjA5NjcwNTI5MX0.vMvIEjk5W4kqIYI7vJLz_FZ7SN93FcQsNrgVdYB9sY4" };   // paste to go live & shared
-let ANNUAL_BUDGET = 375000;   // total contract budget (editable in Settings)
+let ANNUAL_BUDGET = 0;   // real value loads post-auth from app_settings — never hardcode it here
 let badgeMode = "demo";       // live | demo | hide  (set properly in loadPrefs based on connection)
 let liveState = false;
 let CLIENT_NAME = "PrizePicks"; // client/workspace name (editable in Settings)
-/* ---- Contract term (defaults; editable in Settings) ---- */
-let CONTRACT_START = "2026-04-01"; // contract start (YYYY-MM-DD)
-let CONTRACT_END   = "2027-03-31"; // contract end   (YYYY-MM-DD)
+/* ---- Placeholder only — must stay a valid date, setupContract() runs before login. Real dates load post-auth from app_settings. ---- */
+let CONTRACT_START = "2000-01-01";
+let CONTRACT_END   = "2000-12-31";
 
 
 /* ===== 2) RATE CARD (single source of truth) ===== */
-let RATE = { perAsset:500, editVariation:250, minAssets:{street_interview:5,podcast:5,ugc:3,editing:0},
-  hookPerVariationPerSet:200, setSize:5, travelPerPersonDay:2500, rush:2000, mashup:250, resize:250, whitelistPerHandlePerMonth:2000 };
+let RATE = { perAsset:0, editVariation:0, minAssets:{street_interview:0,podcast:0,ugc:0,editing:0},
+  hookPerVariationPerSet:0, setSize:1, travelPerPersonDay:0, rush:0, mashup:0, resize:0, whitelistPerHandlePerMonth:0 };
+  // Real pricing loads post-auth from app_settings — never hardcode real prices here.
 let rateExtras = [];   // editor-added reference-only rows: {name, price, note}
 let clientLogo = null; // current client logo (data URL or null) — for shared DB save
 const CATEGORY_LABEL={street_interview:"Street Interview Ad",podcast:"Podcast Ad",ugc:"UGC Ad",editing:"Editing / Variations"};
@@ -781,16 +782,10 @@ function priceParts(p){
 }
 const priceOf=p=>priceParts(p).total;
 
-/* ===== 3) SEED DATA (mirrors current Slack tracker) ===== */
+/* ===== 3) SEED DATA — generic placeholder only. This array is a demo fallback for when
+   Supabase is unreachable; since this dashboard is LIVE, real project data must never live here. ===== */
 const SEED=[
-  {title:"R3 Street Interviews (14 videos) — NBA Playoffs",type:"street_interview",status:"editing",assets:14,brief_link:"https://streettalk.notion.site/",frame_link:"https://f.io/4EwTn2uf",notes:"NBA League office approved angle"},
-  {title:"R4 Street Interviews (10 videos) — World Cup",type:"street_interview",status:"shooting",assets:10,brief_link:"https://streettalk.notion.site/Street-Interview-Brief",frame_link:"https://f.io/4EwTn2uf"},
-  {title:"R2 Street Interviews (12 videos) — Super Bowl",type:"street_interview",status:"completed",assets:12,brief_link:"https://streettalk.notion.site/Street-Interview-Brief",frame_link:"https://f.io/4EwTn2uf",completion_date:"2026-04-12"},
-  {title:"R2 Angle 1 (5 videos) — NYC",type:"street_interview",status:"completed",assets:5,frame_link:"https://f.io/4EwTn2uf",completion_date:"2026-04-20"},
-  {title:"Editing Credits — 15s Recuts (4 videos)",type:"editing",status:"completed",assets:4,mashups:4,brief_link:"https://docs.google.com/document",frame_link:"https://f.io/bwTppHGM",completion_date:"2026-04-28"},
-  {title:"Editing Credits — NBA Playoffs 26 (4 videos × 3 variations)",type:"editing",status:"completed",assets:4,editVariations:3,brief_link:"https://docs.google.com/document",frame_link:"https://f.io/d4km2pHn",completion_date:"2026-05-08"},
-  {title:"Editing Credits — NFL UGC Mashup (16 videos)",type:"editing",status:"completed",assets:16,mashups:1,frame_link:"https://f.io/d4km2pHn",completion_date:"2026-05-22"},
-  {title:"Editing Credits — NYC Relaunch (4 videos × 5 variations)",type:"editing",status:"completed",assets:4,editVariations:5,frame_link:"https://f.io/d4km2pHn",completion_date:"2026-06-05"}
+  {title:"Sample Line Item",type:"street_interview",status:"planned",assets:0}
 ];
 
 /* ===== 4) DATA LAYER ===== */
@@ -906,12 +901,12 @@ function renderKPIs(){
   const delivered=completed.reduce((s,p)=>s+priceOf(p),0);
   const active=items.filter(p=>p.status==="editing"||p.status==="shooting");
   const progress=active.reduce((s,p)=>s+priceOf(p),0);
-  const remaining=ANNUAL_BUDGET-committed; const pct=Math.min(100,committed/ANNUAL_BUDGET*100);
+  const remaining=ANNUAL_BUDGET-committed; const pct=Math.min(100,committed/(ANNUAL_BUDGET||1)*100);
   const totalAssets=items.reduce((s,p)=>s+(+p.assets||0),0);
   const deliveredAssets=completed.reduce((s,p)=>s+(+p.assets||0),0);
   const cpa=totalAssets?committed/totalAssets:0;
   const elapsed=Math.min(CONTRACT_MONTHS,Math.max(0.5,(NOW-C_START)/(1000*60*60*24*30.44)));
-  const runRate=committed/elapsed*CONTRACT_MONTHS; const projPct=runRate/ANNUAL_BUDGET*100;
+  const runRate=committed/elapsed*CONTRACT_MONTHS; const projPct=runRate/(ANNUAL_BUDGET||1)*100;
   const onPaceTarget=ANNUAL_BUDGET*(elapsed/CONTRACT_MONTHS);
   const dayMs=86400000; const totalDays=Math.round((C_END-C_START)/dayMs); const daysRemaining=Math.max(0,Math.ceil((C_END-NOW)/dayMs));
   const underBy=ANNUAL_BUDGET-runRate;
