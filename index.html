@@ -1362,7 +1362,7 @@ function renderRateCard(){
     ["Hook / CTA Variations",`${fmt(RATE.hookPerVariationPerSet)} / variation`,`per set of ${RATE.setSize} assets`],
     ["Rush Fee",`${fmt(RATE.rush)}`,"2-week push (timely approvals)"],
     ["Additional Mashups / Edits",`${fmt(RATE.mashup)} / mashup`,"with existing content"],
-    ["Resize Requests",`${fmt(RATE.resize)} / request`,"9x16, 16x9, 1x1, 4x5, 1.91x1, 2x3"],
+    ["Resize Requests",`${fmt(RATE.resize)} total`,"Includes: 9x16, 16x9, 1x1, 4x5, 1.91x1, 2x3"],
     ["Creator Whitelisting",`${fmt(RATE.whitelistPerHandlePerMonth)} / mo / handle`,"assuming creator approval"]
   ];
   const rows=std.concat(rateExtras.map(e=>[e.name||"",e.price||"",e.note||""]));
