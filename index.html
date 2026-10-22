@@ -545,9 +545,10 @@ body.previewing .topbar{top:40px}
         <div class="seg-mini" id="burnSeg"><button data-gran="month" class="active">Monthly</button><button data-gran="quarter">Quarterly</button></div>
       </div>
       <div class="chart-wrap burn"><canvas id="burnChart"></canvas></div>
-      <div class="legend">
+            <div class="legend">
         <span class="lg"><span class="sw line" style="background:var(--st2)"></span>Budget remaining (actual)</span>
         <span class="lg"><span class="sw line" style="background:var(--faint)"></span>On-pace plan</span>
+        <span class="lg"><span class="sw" style="background:rgba(66,66,215,.55)"></span>Spend per period</span>
         <span class="lg hint" id="burnHint">remaining budget</span>
       </div>
     </div>
@@ -1048,21 +1049,23 @@ function renderCharts(){
   const actualSeries=remain.map((v,i)=>i<=cutIdx?v:null);
   const ideal=labels.map((_,i)=>ANNUAL_BUDGET-ANNUAL_BUDGET*((i+1)/units));
   const bh=document.getElementById("burnHint"); if(bh) bh.textContent=`as of ${fmtDate(NOW)}`;
-  charts.burn=new Chart(document.getElementById("burnChart"),{type:"line",plugins:[todayMarker],
+ charts.burn=new Chart(document.getElementById("burnChart"),{type:"line",plugins:[todayMarker],
     data:{labels,datasets:[
-      {label:"Budget remaining (actual)",data:actualSeries,borderColor:"#6B6BE0",backgroundColor:"rgba(107,107,224,.12)",fill:true,tension:.25,borderWidth:3,pointRadius:3,pointHoverRadius:6,pointBackgroundColor:"#9696E9",spanGaps:false},
-      {label:"On-pace plan",data:ideal,borderColor:T.tick,borderDash:[6,5],borderWidth:1.5,pointRadius:0,pointHoverRadius:5,fill:false,tension:0}
+      {label:"Budget remaining (actual)",data:actualSeries,borderColor:"#6B6BE0",backgroundColor:"rgba(107,107,224,.12)",fill:true,tension:.25,borderWidth:3,pointRadius:3,pointHoverRadius:6,pointBackgroundColor:"#9696E9",spanGaps:false,order:1},
+      {label:"On-pace plan",data:ideal,borderColor:T.tick,borderDash:[6,5],borderWidth:1.5,pointRadius:0,pointHoverRadius:5,fill:false,tension:0,order:2},
+      {type:"bar",label:burnGran==="quarter"?"Spend this quarter":"Spend this month",data:buckets,yAxisID:"y2",
+        backgroundColor:"rgba(66,66,215,.45)",hoverBackgroundColor:"rgba(66,66,215,.8)",borderRadius:4,maxBarThickness:28,order:3}
     ]},
     options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},hover:{mode:"index",intersect:false},
       plugins:{legend:{display:false},todayMarker:{idx:markerIdx},
         tooltip:{mode:"index",intersect:false,padding:11,titleFont:{family:"Space Grotesk",weight:"700"},
           callbacks:{
             title:items=>items.length?items[0].label:"",
-            label:c=>c.raw==null?null:` ${c.dataset.label}: ${fmt(c.raw)}`,
-            afterBody:items=>{const i=items[0].dataIndex; return `Committed this ${burnGran==="quarter"?"quarter":"month"}: ${fmt(buckets[i])}`;}
+            label:c=>c.raw==null?null:` ${c.dataset.label}: ${fmt(c.raw)}`
           }}},
-      scales:{x:{grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT}},
-        y:{grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)},min:0,max:ANNUAL_BUDGET}}}
+      scales:{x:{offset:true,grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT}},
+        y:{grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)},min:0,max:ANNUAL_BUDGET},
+        y2:{position:"right",beginAtZero:true,grid:{drawOnChartArea:false},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)}}}}
   });
 
   // category donut
