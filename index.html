@@ -544,7 +544,7 @@ body.previewing .topbar{top:40px}
   <div class="panel dcard" data-card="burn" data-span="wide">
       <div class="panel-h"><h3 id="burnTitle">Budget burn-down vs. plan</h3>
         <div class="panel-tools">
-          <div class="seg-mini" id="burnMetric"><button data-metric="spend" class="active">Spend</button><button data-metric="assets">Assets</button><button data-metric="rounds">Rounds started</button></div>
+          <div class="seg-mini" id="burnMetric"><button data-metric="assets" class="active">Assets</button><button data-metric="spend">Spend</button><button data-metric="rounds">Rounds started</button></div>
           <div class="seg-mini" id="burnSeg"><button data-gran="month" class="active">Monthly</button><button data-gran="quarter">Quarterly</button></div>
         </div>
       </div>
@@ -913,9 +913,10 @@ function renderKPIs(){
   const totalAssets=items.reduce((s,p)=>s+(+p.assets||0),0);
   const deliveredAssets=completed.reduce((s,p)=>s+(+p.assets||0),0);
   const cpa=totalAssets?committed/totalAssets:0;
-  const elapsed=Math.min(CONTRACT_MONTHS,Math.max(0.5,(NOW-C_START)/(1000*60*60*24*30.44)));
+  const elapsedReal=Math.min(CONTRACT_MONTHS,Math.max(0,(NOW-C_START)/(1000*60*60*24*30.44)));   // true months elapsed — drives the on-pace target
+  const elapsed=Math.max(0.5,elapsedReal);   // floored at half a month only for the run-rate projection, so day 1 doesn't project wildly
   const runRate=committed/elapsed*CONTRACT_MONTHS; const projPct=runRate/(ANNUAL_BUDGET||1)*100;
-  const onPaceTarget=ANNUAL_BUDGET*(elapsed/CONTRACT_MONTHS);
+  const onPaceTarget=ANNUAL_BUDGET*(elapsedReal/CONTRACT_MONTHS);
   const dayMs=86400000; const totalDays=Math.round((C_END-C_START)/dayMs); const daysRemaining=Math.max(0,Math.ceil((C_END-NOW)/dayMs));
   const underBy=ANNUAL_BUDGET-runRate;
 
@@ -945,7 +946,7 @@ function renderKPIs(){
   const psv=document.getElementById("psVarSub");
   if(psv){psv.className="ps-sub "+(under?"up":"down");psv.textContent=under?"below plan — runway available":"above plan — watch pace";}
   setT("psTerm",`${fmtDate(C_START)} – ${fmtDate(C_END_DISPLAY)}`);
-  setT("psElapsed",`${elapsed.toFixed(1)} / ${CONTRACT_MONTHS} mo (${(elapsed/CONTRACT_MONTHS*100).toFixed(0)}%)`);
+  setT("psElapsed",`${elapsedReal.toFixed(1)} / ${CONTRACT_MONTHS} mo (${(elapsedReal/CONTRACT_MONTHS*100).toFixed(0)}%)`);
   setT("psProj",`${fmt(runRate)} (${projPct.toFixed(0)}%)`);
 
   const chip=document.getElementById("paceChip");
@@ -1030,7 +1031,7 @@ window.confirmDel=id=>{const p=state.find(x=>x.id===id);if(confirm(`Delete “${
 const CHART_FONT={family:"Inter"};
 function chartTheme(){const cs=getComputedStyle(document.body);const g=v=>cs.getPropertyValue(v).trim();
   return {grid:g('--grid')||'#1d1d3a',tick:g('--muted')||'#9A9AC0',donut:g('--panel')||'#14142b',axis:g('--text')||'#C9C9E6'};}
-let burnGran="month", burnMetric="spend";
+let burnGran="month", burnMetric="assets";
 
 function renderCharts(){
   Object.values(charts).forEach(c=>c&&c.destroy()); charts={};
@@ -1076,7 +1077,7 @@ function renderCharts(){
             callbacks:{title:items=>items.length?items[0].label:"",label:c=>c.raw==null?null:` ${c.dataset.label}: ${fmt(c.raw)}`}}},
         scales:{x:{offset:true,grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT}},
           y:{grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)},min:0,max:ANNUAL_BUDGET>0?ANNUAL_BUDGET:undefined},
-          y2:{position:"right",beginAtZero:true,grid:{drawOnChartArea:false},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)}}}}
+          y2:{position:"right",beginAtZero:true,suggestedMax:buckets.some(v=>v>0)?undefined:10000,grid:{drawOnChartArea:false},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)}}}}
     });
   } else {
     // Assets: delivered work, by completion date. Rounds: every line item, by start date.
