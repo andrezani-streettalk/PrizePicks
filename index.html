@@ -553,18 +553,17 @@ body.previewing .topbar{top:40px}
   </div>
 
   <div class="panel dcard" data-card="burn" data-span="wide">
-      <div class="panel-h"><h3>Budget burn-down vs. plan</h3>
+      <div class="panel-h"><h3 id="burnTitle">Budget burn-down vs. plan</h3>
         <div class="panel-tools">
           <div class="seg-mini" id="burnMetric"><button data-metric="spend" class="active">Spend</button><button data-metric="assets">Assets</button><button data-metric="rounds">Rounds started</button></div>
           <div class="seg-mini" id="burnSeg"><button data-gran="month" class="active">Monthly</button><button data-gran="quarter">Quarterly</button></div>
         </div>
       </div>
       <div class="chart-wrap burn"><canvas id="burnChart"></canvas></div>
-            <div class="legend">
+      <div class="legend" id="burnLegend">
         <span class="lg"><span class="sw line" style="background:var(--st2)"></span>Budget remaining (actual)</span>
         <span class="lg"><span class="sw line" style="background:var(--faint)"></span>On-pace plan</span>
-        <span class="lg"><span class="sw" style="background:rgba(66,66,215,.55)"></span><span id="burnBarLg">Spend per period</span></span>
-        <span class="lg hint" id="burnHint">remaining budget</span>
+        <span class="lg"><span class="sw" style="background:rgba(66,66,215,.55)"></span>Spend per period</span>
       </div>
     </div>
     <div class="panel pacing dcard" data-card="pacing" data-span="narrow">
@@ -922,7 +921,8 @@ function startDateOf(p){ // round start; rounds entered before the Start date fi
   return p.start_date||(p.created_at?String(p.created_at).slice(0,10):null);
 }
 function startMonthIndexOf(p){
-  const s=startDateOf(p); const d=s?new Date(s+"T00:00:00"):NOW;
+  let s=startDateOf(p); if(s&&p.completion_date&&p.completion_date<s) s=p.completion_date;   // a round can't start after it was delivered
+  const d=s?new Date(s+"T00:00:00"):NOW;
   return Math.max(0,Math.min(CONTRACT_MONTHS-1,cOffset(d)));
 }
 
@@ -1055,11 +1055,6 @@ const CHART_FONT={family:"Inter"};
 function chartTheme(){const cs=getComputedStyle(document.body);const g=v=>cs.getPropertyValue(v).trim();
   return {grid:g('--grid')||'#1d1d3a',tick:g('--muted')||'#9A9AC0',donut:g('--panel')||'#14142b',axis:g('--text')||'#C9C9E6'};}
 let burnGran="month", burnMetric="spend";
-const BURN_METRIC={
-  spend:{one:"Spend",fmt:v=>fmt(v),axis:v=>fmtK(v)},
-  assets:{one:"Assets",fmt:v=>`${v} asset${v===1?"":"s"}`,axis:v=>Number.isInteger(v)?v:""},
-  rounds:{one:"Rounds started",fmt:v=>`${v} round${v===1?"":"s"} started`,axis:v=>Number.isInteger(v)?v:""}
-};
 
 function renderCharts(){
   Object.values(charts).forEach(c=>c&&c.destroy()); charts={};
@@ -1067,8 +1062,8 @@ function renderCharts(){
   const committed=state.reduce((s,p)=>s+priceOf(p),0);
 
   // ----- burn-down (monthly or quarterly) -----
-  const monthly=Array(CONTRACT_MONTHS).fill(0), mAssets=Array(CONTRACT_MONTHS).fill(0), mRounds=Array(CONTRACT_MONTHS).fill(0);
-  state.forEach(p=>{const i=monthIndexOf(p);monthly[i]+=priceOf(p);mAssets[i]+=(+p.assets||0);mRounds[startMonthIndexOf(p)]+=1;});
+  const monthly=Array(CONTRACT_MONTHS).fill(0);
+  state.forEach(p=>{monthly[monthIndexOf(p)]+=priceOf(p);});
   const toQ=arr=>{const out=Array(Math.ceil(CONTRACT_MONTHS/3)).fill(0);arr.forEach((v,i)=>out[Math.floor(i/3)]+=v);return out;};
   const nowOff=cOffset(NOW); const inTerm=nowOff>=0&&nowOff<CONTRACT_MONTHS;
   let labels,buckets,cutIdx,markerIdx,units;
@@ -1082,33 +1077,59 @@ function renderCharts(){
     markerIdx=inTerm?Math.max(0,Math.min(CONTRACT_MONTHS-1,nowOff)):-1; cutIdx=nowOff<0?-1:Math.max(0,Math.min(CONTRACT_MONTHS-1,nowOff));
   }
   const per=burnGran==="quarter"?"quarter":"month";
-  const assetB=burnGran==="quarter"?toQ(mAssets):mAssets, roundB=burnGran==="quarter"?toQ(mRounds):mRounds;
-  const M=BURN_METRIC[burnMetric]; const barData={spend:buckets,assets:assetB,rounds:roundB}[burnMetric];
-  const blg=document.getElementById("burnBarLg"); if(blg) blg.textContent=`${M.one} per ${per}`;
-  let cum=0; const remain=buckets.map(m=>{cum+=m;return ANNUAL_BUDGET-cum;});
-  const actualSeries=remain.map((v,i)=>i<=cutIdx?v:null);
-  const ideal=labels.map((_,i)=>ANNUAL_BUDGET-ANNUAL_BUDGET*((i+1)/units));
-  const bh=document.getElementById("burnHint"); if(bh) bh.textContent=`as of ${fmtDate(NOW)}`;
- charts.burn=new Chart(document.getElementById("burnChart"),{type:"line",plugins:[todayMarker],
-    data:{labels,datasets:[
-      {label:"Budget remaining (actual)",data:actualSeries,borderColor:"#6B6BE0",backgroundColor:"rgba(107,107,224,.12)",fill:true,tension:.25,borderWidth:3,pointRadius:3,pointHoverRadius:6,pointBackgroundColor:"#9696E9",spanGaps:false,order:1},
-      {label:"On-pace plan",data:ideal,borderColor:T.tick,borderDash:[6,5],borderWidth:1.5,pointRadius:0,pointHoverRadius:5,fill:false,tension:0,order:2},
-      {type:"bar",label:`${M.one} this ${per}`,data:barData,yAxisID:"y2",
-        backgroundColor:"rgba(66,66,215,.45)",hoverBackgroundColor:"rgba(66,66,215,.8)",borderRadius:4,maxBarThickness:28,order:3}
-    ]},
-    options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},hover:{mode:"index",intersect:false},
-      plugins:{legend:{display:false},todayMarker:{idx:markerIdx},
-        tooltip:{mode:"index",intersect:false,padding:11,titleFont:{family:"Space Grotesk",weight:"700"},
-          callbacks:{
-            title:items=>items.length?items[0].label:"",
-            label:c=>c.raw==null||c.dataset.type==="bar"?null:` ${c.dataset.label}: ${fmt(c.raw)}`,
-            afterBody:items=>{const i=items.length?items[0].dataIndex:-1;if(i<0)return [];
-              return [` Spend this ${per}: ${fmt(buckets[i])}`,` Assets this ${per}: ${assetB[i]}`,` Rounds started this ${per}: ${roundB[i]}`];}
-          }}},
-      scales:{x:{offset:true,grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT}},
-        y:{grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)},min:0,max:ANNUAL_BUDGET>0?ANNUAL_BUDGET:undefined},
-        y2:{position:"right",beginAtZero:true,grid:{drawOnChartArea:false},ticks:{color:T.tick,font:CHART_FONT,precision:0,callback:M.axis}}}}
-  });
+  const bt=document.getElementById("burnTitle"), lgEl=document.getElementById("burnLegend");
+  const asOf=`<span class="lg hint">as of ${fmtDate(NOW)}</span>`;
+  const sw=(c,line)=>`<span class="sw${line?" line":""}" style="background:${c}"></span>`;
+
+  if(burnMetric==="spend"){
+    if(bt) bt.textContent="Budget burn-down vs. plan";
+    if(lgEl) lgEl.innerHTML=`<span class="lg">${sw("var(--st2)",1)}Budget remaining (actual)</span><span class="lg">${sw("var(--faint)",1)}On-pace plan</span><span class="lg">${sw("rgba(66,66,215,.55)")}Spend per ${per}</span>${asOf}`;
+    let cum=0; const remain=buckets.map(m=>{cum+=m;return ANNUAL_BUDGET-cum;});
+    const actualSeries=remain.map((v,i)=>i<=cutIdx?v:null);
+    const ideal=labels.map((_,i)=>ANNUAL_BUDGET-ANNUAL_BUDGET*((i+1)/units));
+    charts.burn=new Chart(document.getElementById("burnChart"),{type:"line",plugins:[todayMarker],
+      data:{labels,datasets:[
+        {label:"Budget remaining (actual)",data:actualSeries,borderColor:"#6B6BE0",backgroundColor:"rgba(107,107,224,.12)",fill:true,tension:.25,borderWidth:3,pointRadius:3,pointHoverRadius:6,pointBackgroundColor:"#9696E9",spanGaps:false,order:1},
+        {label:"On-pace plan",data:ideal,borderColor:T.tick,borderDash:[6,5],borderWidth:1.5,pointRadius:0,pointHoverRadius:5,fill:false,tension:0,order:2},
+        {type:"bar",label:`Spend this ${per}`,data:buckets,yAxisID:"y2",
+          backgroundColor:"rgba(66,66,215,.45)",hoverBackgroundColor:"rgba(66,66,215,.8)",borderRadius:4,maxBarThickness:28,order:3}
+      ]},
+      options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},hover:{mode:"index",intersect:false},
+        plugins:{legend:{display:false},todayMarker:{idx:markerIdx},
+          tooltip:{mode:"index",intersect:false,padding:11,titleFont:{family:"Space Grotesk",weight:"700"},
+            callbacks:{title:items=>items.length?items[0].label:"",label:c=>c.raw==null?null:` ${c.dataset.label}: ${fmt(c.raw)}`}}},
+        scales:{x:{offset:true,grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT}},
+          y:{grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)},min:0,max:ANNUAL_BUDGET>0?ANNUAL_BUDGET:undefined},
+          y2:{position:"right",beginAtZero:true,grid:{drawOnChartArea:false},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)}}}}
+    });
+  } else {
+    // Assets: delivered work, by completion date. Rounds: every line item, by start date.
+    const isA=burnMetric==="assets";
+    const perMonth=Array(CONTRACT_MONTHS).fill(0); let pending=0;
+    state.forEach(p=>{
+      if(isA){ if(p.status==="completed"&&p.completion_date){const o=cOffset(new Date(p.completion_date+"T00:00:00"));if(o>=0&&o<CONTRACT_MONTHS)perMonth[o]+=(+p.assets||0);} else if(p.status!=="completed") pending+=(+p.assets||0); }
+      else perMonth[startMonthIndexOf(p)]+=1;
+    });
+    const per_=burnGran==="quarter"?toQ(perMonth):perMonth;
+    let run=0; const total=per_.map(v=>{run+=v;return run;}).map((v,i)=>i<=cutIdx?v:null);
+    const unit=isA?"assets":"rounds", noun=isA?"Assets delivered":"Rounds started";
+    if(bt) bt.textContent=`${noun} per ${per}`;
+    if(lgEl) lgEl.innerHTML=`<span class="lg">${sw("rgba(66,66,215,.75)")}${noun} per ${per}</span><span class="lg">${sw("#9696E9",1)}Total to date</span>`
+      +(isA&&pending?`<span class="lg hint">${pending} more assets in production or planned</span>`:"")+asOf;
+    charts.burn=new Chart(document.getElementById("burnChart"),{type:"bar",plugins:[todayMarker],
+      data:{labels,datasets:[
+        {type:"line",label:"Total to date",data:total,yAxisID:"y2",borderColor:"#9696E9",backgroundColor:"#9696E9",borderWidth:2.5,tension:.25,pointRadius:3,pointHoverRadius:6,spanGaps:false,fill:false,order:1},
+        {label:`${noun} this ${per}`,data:per_,yAxisID:"y",backgroundColor:"rgba(66,66,215,.75)",hoverBackgroundColor:"#4242D7",borderRadius:5,maxBarThickness:30,order:2}
+      ]},
+      options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},hover:{mode:"index",intersect:false},
+        plugins:{legend:{display:false},todayMarker:{idx:markerIdx},
+          tooltip:{mode:"index",intersect:false,padding:11,titleFont:{family:"Space Grotesk",weight:"700"},
+            callbacks:{title:items=>items.length?items[0].label:"",label:c=>c.raw==null?null:` ${c.dataset.label}: ${c.raw} ${unit}`}}},
+        scales:{x:{grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT}},
+          y:{beginAtZero:true,grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT,precision:0},title:{display:true,text:`${noun} per ${per}`,color:T.tick,font:CHART_FONT}},
+          y2:{position:"right",beginAtZero:true,grid:{drawOnChartArea:false},ticks:{color:T.tick,font:CHART_FONT,precision:0},title:{display:true,text:"Total to date",color:T.tick,font:CHART_FONT}}}}
+    });
+  }
 
   // category donut
   const byCat={}; state.forEach(p=>byCat[p.type]=(byCat[p.type]||0)+priceOf(p));
