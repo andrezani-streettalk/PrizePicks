@@ -208,6 +208,7 @@ body.viewer .editor-only{display:none!important}
 .ps-lab{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);font-weight:600}
 .ps-val{font-family:"Space Grotesk";font-weight:700;font-size:25px;margin-top:6px;line-height:1}
 .ps-sub{font-size:12px;margin-top:6px;font-weight:600}
+.ps-sub.muted-sub{color:var(--muted);font-weight:500}
 .ps-sub.up{color:var(--good)}.ps-sub.down{color:var(--bad)}
 .pace-rows{margin-top:auto;padding-top:6px}
 .pace-row{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--muted);padding:9px 0;border-bottom:1px solid var(--line)}
@@ -557,12 +558,14 @@ body.previewing .topbar{top:40px}
     </div>
     <div class="panel pacing dcard" data-card="pacing" data-span="narrow">
       <div class="panel-h"><h3>Pacing snapshot</h3></div>
-      <div class="pace-stat"><div class="ps-lab">Committed to date</div><div class="ps-val num" id="psCommitted">$0</div></div>
-      <div class="pace-stat"><div class="ps-lab">On-pace target today</div><div class="ps-val num" id="psTarget">$0</div></div>
-      <div class="pace-stat"><div class="ps-lab">Variance vs. plan</div><div class="ps-val num" id="psVar">$0</div><div class="ps-sub" id="psVarSub"></div></div>
+      <div class="pace-stat"><div class="ps-lab">Credits paid in to date</div><div class="ps-val num" id="psCredits">$0</div><div class="ps-sub muted-sub" id="psCreditsSub"></div></div>
+      <div class="pace-stat"><div class="ps-lab">Delivered (debited)</div><div class="ps-val num" id="psDebited">$0</div><div class="ps-sub muted-sub" id="psDebitedSub"></div></div>
+      <div class="pace-stat"><div class="ps-lab">Credit balance</div><div class="ps-val num" id="psBalance">$0</div><div class="ps-sub" id="psBalanceSub"></div></div>
       <div class="pace-rows">
+        <div class="pace-row"><span>Monthly installment</span><span id="psInstall" class="num">—</span></div>
+        <div class="pace-row"><span>Avg delivered / month</span><span id="psAvg" class="num">—</span></div>
+        <div class="pace-row"><span>In pipeline (not yet debited)</span><span id="psPipe" class="num">—</span></div>
         <div class="pace-row"><span>Contract term</span><span id="psTerm" class="num">—</span></div>
-        <div class="pace-row"><span>Elapsed</span><span id="psElapsed" class="num">—</span></div>
         <div class="pace-row"><span>Projected at term end</span><span id="psProj" class="num">—</span></div>
       </div>
     </div>
@@ -663,6 +666,11 @@ body.previewing .topbar{top:40px}
       <div class="field"><label>Whitelisting · handles</label><input type="number" min="0" id="f_wlHandles" value="0"><div class="fhint">Number of creator handles</div></div>
       <div class="field"><label>Whitelisting · months</label><input type="number" min="0" id="f_wlMonths" value="0"><div class="fhint" id="hintWl">$2,000 per handle / month</div></div>
     </div>
+    <div class="frow3">
+      <div class="field"><label>Static carousel sets</label><input type="number" min="0" id="f_carousel" value="0"><div class="fhint" id="hintCarousel">$1,500 per set of 4 carousel ads</div></div>
+      <div class="field"><label>End-card sets</label><input type="number" min="0" id="f_endcard" value="0"><div class="fhint" id="hintEndCard">$500 per set of 4</div></div>
+      <div class="field"></div>
+    </div>
     <div class="addons-h">Links &amp; notes</div>
     <div class="frow">
       <div class="field"><label>Brief link</label><input id="f_brief" placeholder="https://notion.so/…"><div class="fhint">Creative brief or tracker row</div></div>
@@ -703,6 +711,11 @@ body.previewing .topbar{top:40px}
     <div class="frow3">
       <div class="field"><label>Resize request ($ each)</label><input type="number" min="0" id="r_resize"></div>
       <div class="field"><label>Whitelisting ($ / handle / mo)</label><input type="number" min="0" id="r_wl"></div>
+      <div class="field"><label>Static carousel ($ / set of 4)</label><input type="number" min="0" id="r_carousel"></div>
+    </div>
+    <div class="frow3">
+      <div class="field"><label>End-card work ($ / set of 4)</label><input type="number" min="0" id="r_endcard"></div>
+      <div class="field"></div>
       <div class="field"></div>
     </div>
     <div class="addons-h">Asset minimums</div>
@@ -748,7 +761,8 @@ let CONTRACT_ID = null;   // contract currently on screen
 
 /* ===== 2) RATE CARD (single source of truth) ===== */
 let RATE = { perAsset:0, editVariation:0, minAssets:{street_interview:0,podcast:0,ugc:0,editing:0},
-  hookPerVariationPerSet:0, setSize:1, travelPerPersonDay:0, rush:0, mashup:0, resize:0, whitelistPerHandlePerMonth:0 };
+  hookPerVariationPerSet:0, setSize:1, travelPerPersonDay:0, rush:0, mashup:0, resize:0, whitelistPerHandlePerMonth:0, carouselSet:0, endCardSet:0 };
+const RATE_BLANK = JSON.parse(JSON.stringify(RATE));   // each contract loads its own rate card on top of this
   // Real pricing loads post-auth from app_settings — never hardcode real prices here.
 let rateExtras = [];   // editor-added reference-only rows: {name, price, note}
 let clientLogo = null; // current client logo (data URL or null) — for shared DB save
@@ -784,6 +798,8 @@ function priceParts(p){
   const mash=(+p.mashups||0)*RATE.mashup; if(mash) out.push([`${p.mashups} extra mashups × ${fmt(RATE.mashup)}`,mash]);
   const rs=(+p.resizes||0)*RATE.resize; if(rs) out.push([`${p.resizes} resize requests × ${fmt(RATE.resize)}`,rs]);
   const wl=(+p.whitelistHandles||0)*(+p.whitelistMonths||0)*RATE.whitelistPerHandlePerMonth; if(wl) out.push([`${p.whitelistHandles} handle(s) × ${p.whitelistMonths} mo × ${fmt(RATE.whitelistPerHandlePerMonth)}`,wl]);
+  const car=(+p.carouselSets||0)*RATE.carouselSet; if(car) out.push([`${p.carouselSets} carousel set${(+p.carouselSets)===1?"":"s"} (4 ads each) × ${fmt(RATE.carouselSet)}`,car]);
+  const ec=(+p.endCardSets||0)*RATE.endCardSet; if(ec) out.push([`${p.endCardSets} end-card set${(+p.endCardSets)===1?"":"s"} (4 each) × ${fmt(RATE.endCardSet)}`,ec]);
   const total=out.reduce((s,[,v])=>s+v,0);
   return {items:out,total,base,addons:total-base};
 }
@@ -813,8 +829,8 @@ async function loadData(){
     state=error?[]:data.map(fromRow); setLive(!error);
   } else { state=SEED.map((s,i)=>({id:"seed-"+i,sort_order:i,...s})); setLive(false); }
 }
-function fromRow(r){return{id:r.id,sort_order:r.sort_order,title:r.title,type:r.type,status:r.status,assets:r.assets,travelDays:r.travel_days,travelCosts:r.travel_costs,hookVariations:r.hook_variations,editVariations:r.edit_variations,rush:r.rush,mashups:r.mashups,resizes:r.resizes,whitelistHandles:r.whitelist_handles,whitelistMonths:r.whitelist_months,brief_link:r.brief_link,frame_link:r.frame_link,notes:r.notes,completion_date:r.completion_date,start_date:r.start_date,created_at:r.created_at,contract_id:r.contract_id};}
-function toRow(p){return{title:p.title,type:p.type,status:p.status,assets:+p.assets||0,travel_days:+p.travelDays||0,travel_costs:+p.travelCosts||0,hook_variations:+p.hookVariations||0,edit_variations:+p.editVariations||0,rush:!!p.rush,mashups:+p.mashups||0,resizes:+p.resizes||0,whitelist_handles:+p.whitelistHandles||0,whitelist_months:+p.whitelistMonths||0,total_price:priceOf(p),brief_link:p.brief_link||null,frame_link:p.frame_link||null,notes:p.notes||null,completion_date:p.completion_date||null,start_date:p.start_date||null,contract_id:p.contract_id||CONTRACT_ID||undefined};}
+function fromRow(r){return{id:r.id,sort_order:r.sort_order,title:r.title,type:r.type,status:r.status,assets:r.assets,travelDays:r.travel_days,travelCosts:r.travel_costs,hookVariations:r.hook_variations,editVariations:r.edit_variations,rush:r.rush,mashups:r.mashups,resizes:r.resizes,whitelistHandles:r.whitelist_handles,whitelistMonths:r.whitelist_months,carouselSets:r.carousel_sets,endCardSets:r.endcard_sets,brief_link:r.brief_link,frame_link:r.frame_link,notes:r.notes,completion_date:r.completion_date,start_date:r.start_date,created_at:r.created_at,contract_id:r.contract_id};}
+function toRow(p){return{title:p.title,type:p.type,status:p.status,assets:+p.assets||0,travel_days:+p.travelDays||0,travel_costs:+p.travelCosts||0,hook_variations:+p.hookVariations||0,edit_variations:+p.editVariations||0,rush:!!p.rush,mashups:+p.mashups||0,resizes:+p.resizes||0,whitelist_handles:+p.whitelistHandles||0,whitelist_months:+p.whitelistMonths||0,carousel_sets:+p.carouselSets||0,endcard_sets:+p.endCardSets||0,total_price:priceOf(p),brief_link:p.brief_link||null,frame_link:p.frame_link||null,notes:p.notes||null,completion_date:p.completion_date||null,start_date:p.start_date||null,contract_id:p.contract_id||CONTRACT_ID||undefined};}
 async function saveItem(p){
   if(LIVE){
     const c=await getClient(); let res;
@@ -913,10 +929,15 @@ function renderKPIs(){
   const totalAssets=items.reduce((s,p)=>s+(+p.assets||0),0);
   const deliveredAssets=completed.reduce((s,p)=>s+(+p.assets||0),0);
   const cpa=totalAssets?committed/totalAssets:0;
-  const elapsedReal=Math.min(CONTRACT_MONTHS,Math.max(0,(NOW-C_START)/(1000*60*60*24*30.44)));   // true months elapsed — drives the on-pace target
-  const elapsed=Math.max(0.5,elapsedReal);   // floored at half a month only for the run-rate projection, so day 1 doesn't project wildly
-  const runRate=committed/elapsed*CONTRACT_MONTHS; const projPct=runRate/(ANNUAL_BUDGET||1)*100;
-  const onPaceTarget=ANNUAL_BUDGET*(elapsedReal/CONTRACT_MONTHS);
+  // Contract pacing: the client prepays one equal installment at the start of each month; delivered work is debited from those credits.
+  const elapsedReal=Math.min(CONTRACT_MONTHS,Math.max(0,(NOW-C_START)/(1000*60*60*24*30.44)));
+  const installment=ANNUAL_BUDGET/(CONTRACT_MONTHS||1);
+  const monthsPaid=NOW<C_START?0:Math.min(CONTRACT_MONTHS,cOffset(NOW)+1);   // installments due so far (current month included)
+  const creditsPaid=installment*monthsPaid;
+  const balance=creditsPaid-delivered;
+  const pipeline=committed-delivered;
+  const avgDelivered=delivered/Math.max(1,elapsedReal);   // per month, from month 1 on so the first weeks don't spike
+  const runRate=Math.max(committed, avgDelivered*CONTRACT_MONTHS); const projPct=runRate/(ANNUAL_BUDGET||1)*100;
   const dayMs=86400000; const totalDays=Math.round((C_END-C_START)/dayMs); const daysRemaining=Math.max(0,Math.ceil((C_END-NOW)/dayMs));
   const underBy=ANNUAL_BUDGET-runRate;
 
@@ -938,15 +959,18 @@ function renderKPIs(){
   document.getElementById("kpiProjMeta").innerHTML=`of ${totalDays}-day term · ends ${fmtDate(C_END_DISPLAY)}`;
 
   // pacing snapshot
-  const variance=committed-onPaceTarget; const under=variance<=0;
   const setT=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
-  setT("psCommitted",fmt(committed));
-  setT("psTarget",fmt(onPaceTarget));
-  setT("psVar",fmt(Math.abs(variance)));
-  const psv=document.getElementById("psVarSub");
-  if(psv){psv.className="ps-sub "+(under?"up":"down");psv.textContent=under?"below plan — runway available":"above plan — watch pace";}
+  setT("psCredits",fmt(creditsPaid));
+  setT("psCreditsSub",`${monthsPaid} of ${CONTRACT_MONTHS} installments`);
+  setT("psDebited",fmt(delivered));
+  setT("psDebitedSub",creditsPaid>0?`${(delivered/creditsPaid*100).toFixed(0)}% of credits paid in`:"");
+  setT("psBalance",(balance<0?"−":"")+fmt(Math.abs(balance)));
+  const psb=document.getElementById("psBalanceSub");
+  if(psb){psb.className="ps-sub "+(balance>=0?"up":"down");psb.textContent=balance>=0?"unused credit — carries forward":"drawing on future credits — needs written approval";}
+  setT("psInstall",fmt(installment));
+  setT("psAvg",`${fmt(avgDelivered)} (${installment>0?(avgDelivered/installment*100).toFixed(0):0}% of installment)`);
+  setT("psPipe",fmt(pipeline));
   setT("psTerm",`${fmtDate(C_START)} – ${fmtDate(C_END_DISPLAY)}`);
-  setT("psElapsed",`${elapsedReal.toFixed(1)} / ${CONTRACT_MONTHS} mo (${(elapsedReal/CONTRACT_MONTHS*100).toFixed(0)}%)`);
   setT("psProj",`${fmt(runRate)} (${projPct.toFixed(0)}%)`);
 
   const chip=document.getElementById("paceChip");
@@ -980,6 +1004,8 @@ function scopeTags(p){
   if((+p.mashups||0)>0) out.push([`Mashups ×${+p.mashups}`,"scope"]);
   if((+p.resizes||0)>0) out.push([`Resizes ×${+p.resizes}`,"scope"]);
   if((+p.whitelistHandles||0)>0&&(+p.whitelistMonths||0)>0) out.push(["Whitelisting","scope"]);
+  if((+p.carouselSets||0)>0) out.push([`Carousels ×${+p.carouselSets}`,"scope"]);
+  if((+p.endCardSets||0)>0) out.push([`End cards ×${+p.endCardSets}`,"scope"]);
   if(p.rush) out.push(["⚡ Rush","rush"]);
   return out;
 }
@@ -1060,7 +1086,10 @@ function renderCharts(){
 
   if(burnMetric==="spend"){
     if(bt) bt.textContent="Budget burn-down vs. plan";
-    if(lgEl) lgEl.innerHTML=`<span class="lg">${sw("var(--st2)",1)}Budget remaining (actual)</span><span class="lg">${sw("var(--faint)",1)}On-pace plan</span><span class="lg">${sw("rgba(66,66,215,.55)")}Spend per ${per}</span>${asOf}`;
+    const inst=ANNUAL_BUDGET/(CONTRACT_MONTHS||1)*(burnGran==="quarter"?3:1);
+    const mDel=Array(CONTRACT_MONTHS).fill(0); state.forEach(p=>{if(p.status==="completed")mDel[monthIndexOf(p)]+=priceOf(p);});
+    const delB=burnGran==="quarter"?toQ(mDel):mDel; const pipeB=buckets.map((v,i)=>v-delB[i]);
+    if(lgEl) lgEl.innerHTML=`<span class="lg">${sw("var(--st2)",1)}Budget remaining (actual)</span><span class="lg">${sw("var(--faint)",1)}On-pace plan</span><span class="lg">${sw("rgba(66,66,215,.8)")}Delivered per ${per}</span><span class="lg">${sw("rgba(150,150,233,.35)")}In pipeline</span><span class="lg">${sw("#5fd0a8",1)}${burnGran==="quarter"?"Quarterly":"Monthly"} installment (${fmtK(inst)})</span>${asOf}`;
     let cum=0; const remain=buckets.map(m=>{cum+=m;return ANNUAL_BUDGET-cum;});
     const actualSeries=remain.map((v,i)=>i<=cutIdx?v:null);
     const ideal=labels.map((_,i)=>ANNUAL_BUDGET-ANNUAL_BUDGET*((i+1)/units));
@@ -1068,8 +1097,11 @@ function renderCharts(){
       data:{labels,datasets:[
         {label:"Budget remaining (actual)",data:actualSeries,borderColor:"#6B6BE0",backgroundColor:"rgba(107,107,224,.12)",fill:true,tension:.25,borderWidth:3,pointRadius:3,pointHoverRadius:6,pointBackgroundColor:"#9696E9",spanGaps:false,order:1},
         {label:"On-pace plan",data:ideal,borderColor:T.tick,borderDash:[6,5],borderWidth:1.5,pointRadius:0,pointHoverRadius:5,fill:false,tension:0,order:2},
-        {type:"bar",label:`Spend this ${per}`,data:buckets,yAxisID:"y2",
-          backgroundColor:"rgba(66,66,215,.45)",hoverBackgroundColor:"rgba(66,66,215,.8)",borderRadius:4,maxBarThickness:28,order:3}
+        {label:`Installment this ${per}`,data:labels.map(()=>inst),yAxisID:"y2",borderColor:"#5fd0a8",borderDash:[3,4],borderWidth:1.5,pointRadius:0,pointHoverRadius:0,fill:false,tension:0,order:0},
+        {type:"bar",label:`Delivered this ${per}`,data:delB,yAxisID:"y2",stack:"spend",
+          backgroundColor:"rgba(66,66,215,.8)",hoverBackgroundColor:"#4242D7",borderRadius:4,maxBarThickness:28,order:3},
+        {type:"bar",label:`In pipeline (lands this ${per})`,data:pipeB,yAxisID:"y2",stack:"spend",
+          backgroundColor:"rgba(150,150,233,.35)",hoverBackgroundColor:"rgba(150,150,233,.6)",borderRadius:4,maxBarThickness:28,order:3}
       ]},
       options:{maintainAspectRatio:false,interaction:{mode:"index",intersect:false},hover:{mode:"index",intersect:false},
         plugins:{legend:{display:false},todayMarker:{idx:markerIdx},
@@ -1077,7 +1109,7 @@ function renderCharts(){
             callbacks:{title:items=>items.length?items[0].label:"",label:c=>c.raw==null?null:` ${c.dataset.label}: ${fmt(c.raw)}`}}},
         scales:{x:{offset:true,grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT}},
           y:{grid:{color:T.grid},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)},min:0,max:ANNUAL_BUDGET>0?ANNUAL_BUDGET:undefined},
-          y2:{position:"right",beginAtZero:true,suggestedMax:buckets.some(v=>v>0)?undefined:10000,grid:{drawOnChartArea:false},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)}}}}
+          y2:{position:"right",stacked:true,beginAtZero:true,suggestedMax:Math.max(inst*1.25,10000),grid:{drawOnChartArea:false},ticks:{color:T.tick,font:CHART_FONT,callback:v=>fmtK(v)},title:{display:true,text:`Spend per ${per}`,color:T.tick,font:CHART_FONT}}}}
     });
   } else {
     // Assets: delivered work, by completion date. Rounds: every line item, by start date.
@@ -1159,7 +1191,7 @@ function renderRecent(){
 
 /* ===== 6) MODAL ===== */
 let editing=null; const $=id=>document.getElementById(id);
-function readForm(){return{id:editing?editing.id:null,title:$("f_title").value.trim()||"Untitled line item",type:$("f_type").value,status:$("f_status").value,assets:$("f_assets").value,travelDays:$("f_travelDays").value,travelCosts:$("f_travelCosts").value,hookVariations:$("f_hook").value,editVariations:$("f_editVars").value,rush:$("f_rush").checked,mashups:$("f_mashups").value,resizes:$("f_resizes").value,whitelistHandles:$("f_wlHandles").value,whitelistMonths:$("f_wlMonths").value,brief_link:$("f_brief").value.trim(),frame_link:$("f_frame").value.trim(),notes:$("f_notes").value.trim(),completion_date:$("f_date").value||null,start_date:$("f_start").value||null};}
+function readForm(){return{id:editing?editing.id:null,title:$("f_title").value.trim()||"Untitled line item",type:$("f_type").value,status:$("f_status").value,assets:$("f_assets").value,travelDays:$("f_travelDays").value,travelCosts:$("f_travelCosts").value,hookVariations:$("f_hook").value,editVariations:$("f_editVars").value,rush:$("f_rush").checked,mashups:$("f_mashups").value,resizes:$("f_resizes").value,whitelistHandles:$("f_wlHandles").value,whitelistMonths:$("f_wlMonths").value,carouselSets:$("f_carousel").value,endCardSets:$("f_endcard").value,brief_link:$("f_brief").value.trim(),frame_link:$("f_frame").value.trim(),notes:$("f_notes").value.trim(),completion_date:$("f_date").value||null,start_date:$("f_start").value||null};}
 function updateRateHints(){
   const t=$("f_type").value, a=+$("f_assets").value||0;
   const billable=["street_interview","podcast","ugc"].includes(t);
@@ -1179,9 +1211,9 @@ function updateRateHints(){
   }
 }
 function updatePreview(){updateRateHints();const bd=priceParts(readForm());$("ppTotal").textContent=fmt(bd.total);$("ppBreakdown").innerHTML=bd.items.length?bd.items.map(([l,v])=>`<div class="pp-row"><span>${l}</span><span class="num">${fmt(v)}</span></div>`).join(""):`<div class="pp-row"><span>Enter assets or add-ons to price this item</span><span></span></div>`;}
-function openEdit(p){editing=p||null;$("modalTitle").textContent=p?"Edit line item":"Add line item";$("deleteBtn").style.visibility=p?"visible":"hidden";const v=p||{type:"street_interview",status:"planned"};$("f_title").value=v.title||"";$("f_type").value=v.type||"street_interview";$("f_status").value=v.status||"planned";$("f_assets").value=v.assets||0;$("f_travelDays").value=v.travelDays||0;$("f_travelCosts").value=v.travelCosts||0;$("f_hook").value=v.hookVariations||0;$("f_editVars").value=v.editVariations||0;$("f_rush").checked=!!v.rush;$("f_mashups").value=v.mashups||0;$("f_resizes").value=v.resizes||0;$("f_wlHandles").value=v.whitelistHandles||0;$("f_wlMonths").value=v.whitelistMonths||0;$("f_brief").value=v.brief_link||"";$("f_frame").value=v.frame_link||"";$("f_notes").value=v.notes||"";$("f_date").value=v.completion_date||"";$("f_start").value=p?(v.start_date||""):NOW.toISOString().slice(0,10);updatePreview();$("editOverlay").classList.add("show");}
+function openEdit(p){editing=p||null;$("modalTitle").textContent=p?"Edit line item":"Add line item";$("deleteBtn").style.visibility=p?"visible":"hidden";const v=p||{type:"street_interview",status:"planned"};$("f_title").value=v.title||"";$("f_type").value=v.type||"street_interview";$("f_status").value=v.status||"planned";$("f_assets").value=v.assets||0;$("f_travelDays").value=v.travelDays||0;$("f_travelCosts").value=v.travelCosts||0;$("f_hook").value=v.hookVariations||0;$("f_editVars").value=v.editVariations||0;$("f_rush").checked=!!v.rush;$("f_mashups").value=v.mashups||0;$("f_resizes").value=v.resizes||0;$("f_wlHandles").value=v.whitelistHandles||0;$("f_wlMonths").value=v.whitelistMonths||0;$("f_carousel").value=v.carouselSets||0;$("f_endcard").value=v.endCardSets||0;$("f_brief").value=v.brief_link||"";$("f_frame").value=v.frame_link||"";$("f_notes").value=v.notes||"";$("f_date").value=v.completion_date||"";$("f_start").value=p?(v.start_date||""):NOW.toISOString().slice(0,10);updatePreview();$("editOverlay").classList.add("show");}
 function closeEdit(){$("editOverlay").classList.remove("show");editing=null;}
-["f_title","f_type","f_status","f_assets","f_travelDays","f_travelCosts","f_hook","f_editVars","f_rush","f_mashups","f_resizes","f_wlHandles","f_wlMonths"].forEach(id=>{const el=$(id);el.addEventListener("input",updatePreview);el.addEventListener("change",updatePreview);});
+["f_title","f_type","f_status","f_assets","f_travelDays","f_travelCosts","f_hook","f_editVars","f_rush","f_mashups","f_resizes","f_wlHandles","f_wlMonths","f_carousel","f_endcard"].forEach(id=>{const el=$(id);el.addEventListener("input",updatePreview);el.addEventListener("change",updatePreview);});
 $("addBtn").onclick=()=>openEdit(null);$("closeEdit").onclick=closeEdit;$("cancelEdit").onclick=closeEdit;
 $("editOverlay").onclick=e=>{if(e.target.id==="editOverlay")closeEdit();};
 $("saveEdit").onclick=async()=>{await saveItem(readForm());closeEdit();};
@@ -1211,8 +1243,8 @@ document.querySelectorAll("#burnSeg button").forEach(b=>b.onclick=()=>{burnGran=
 
 /* ----- export ----- */
 function exportCSV(){
-  const cols=["Title","Category","Status","Start date","Assets","Travel days","Travel costs","Hook/CTA variations","Edit variations","Rush","Extra mashups","Resize requests","Whitelist handles","Whitelist months","Total","Brief link","Frame link","Completion date","Notes"];
-  const rows=state.map(p=>[p.title,CATEGORY_LABEL[p.type]||p.type,statusLabel(p.status),startDateOf(p)||"",p.assets||0,p.travelDays||0,p.travelCosts||0,p.hookVariations||0,p.editVariations||0,p.rush?"Yes":"No",p.mashups||0,p.resizes||0,p.whitelistHandles||0,p.whitelistMonths||0,priceOf(p),p.brief_link||"",p.frame_link||"",p.completion_date||"",p.notes||""]);
+  const cols=["Title","Category","Status","Start date","Assets","Travel days","Travel costs","Hook/CTA variations","Edit variations","Rush","Extra mashups","Resize requests","Whitelist handles","Whitelist months","Carousel sets","End-card sets","Total","Brief link","Frame link","Completion date","Notes"];
+  const rows=state.map(p=>[p.title,CATEGORY_LABEL[p.type]||p.type,statusLabel(p.status),startDateOf(p)||"",p.assets||0,p.travelDays||0,p.travelCosts||0,p.hookVariations||0,p.editVariations||0,p.rush?"Yes":"No",p.mashups||0,p.resizes||0,p.whitelistHandles||0,p.whitelistMonths||0,p.carouselSets||0,p.endCardSets||0,priceOf(p),p.brief_link||"",p.frame_link||"",p.completion_date||"",p.notes||""]);
   const q=v=>{v=String(v==null?"":v);if(/^[=+\-@\t\r]/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
   const csv=[cols].concat(rows).map(r=>r.map(q).join(",")).join("\r\n");
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
@@ -1235,7 +1267,7 @@ function buildBackup(){
     items: state.map(p=>({ title:p.title, type:p.type, status:p.status, assets:+p.assets||0,
       travelDays:+p.travelDays||0, travelCosts:+p.travelCosts||0, hookVariations:+p.hookVariations||0, editVariations:+p.editVariations||0,
       rush:!!p.rush, mashups:+p.mashups||0, resizes:+p.resizes||0, whitelistHandles:+p.whitelistHandles||0,
-      whitelistMonths:+p.whitelistMonths||0, brief_link:p.brief_link||null, frame_link:p.frame_link||null,
+      whitelistMonths:+p.whitelistMonths||0, carouselSets:+p.carouselSets||0, endCardSets:+p.endCardSets||0, brief_link:p.brief_link||null, frame_link:p.frame_link||null,
       notes:p.notes||null, completion_date:p.completion_date||null, start_date:p.start_date||null })) };
 }
 function exportBackup(){
@@ -1297,7 +1329,7 @@ async function loadSettings(){
     const c=await getClient();
     const {data,error}=await c.from("app_settings").select("*").eq("id",CONTRACT_ID||1).maybeSingle();
     if(error||!data) return;
-    ANNUAL_BUDGET=0; rateExtras=[];
+    ANNUAL_BUDGET=0; rateExtras=[]; RATE=JSON.parse(JSON.stringify(RATE_BLANK));
     if(data.budget!=null && +data.budget>0) ANNUAL_BUDGET=+data.budget;
     if(data.contract_start) CONTRACT_START=data.contract_start;
     if(data.contract_end) CONTRACT_END=data.contract_end;
@@ -1436,6 +1468,8 @@ function renderRateCard(){
     ["Resize Requests",`${fmt(RATE.resize)} total`,"Includes: 9x16, 16x9, 1x1, 4x5, 1.91x1, 2x3"],
     ["Creator Whitelisting",`${fmt(RATE.whitelistPerHandlePerMonth)} / mo / handle`,"assuming creator approval"]
   ];
+  if(RATE.carouselSet>0) std.push(["Static Carousel Ads",`${fmt(RATE.carouselSet)} / set of 4`,"derived from four existing videos"]);
+  if(RATE.endCardSet>0) std.push(["End-card Work",`${fmt(RATE.endCardSet)} / set of 4`,""]);
   const rows=std.concat(rateExtras.map(e=>[e.name||"",e.price||"",e.note||""]));
   document.getElementById("rcBody").innerHTML=rows.map(([n,p,note])=>`<div class="rc-item"><div><div class="rc-name">${esc(n)}</div><div class="rc-note">${esc(note)}</div></div><div class="rc-price">${esc(p)}</div></div>`).join("");
 }
@@ -1449,6 +1483,8 @@ function refreshRateUI(){
   set("hintResize",`${fmt(RATE.resize)} per request`);
   set("hintRush",`${fmt(RATE.rush)}`);
   set("hintWl",`${fmt(RATE.whitelistPerHandlePerMonth)} per handle / month`);
+  set("hintCarousel",RATE.carouselSet>0?`${fmt(RATE.carouselSet)} per set of 4 carousel ads`:"Not on this contract's rate card");
+  set("hintEndCard",RATE.endCardSet>0?`${fmt(RATE.endCardSet)} per set of 4`:"Not on this contract's rate card");
   if(document.getElementById("editOverlay").classList.contains("show")) updateRateHints();
 }
 refreshRateUI();
@@ -1464,7 +1500,7 @@ function collectExtras(){return [...document.querySelectorAll("#rateExtrasWrap .
 function openRate(){
   $("r_perAsset").value=RATE.perAsset;$("r_editAsset").value=RATE.editVariation;$("r_hook").value=RATE.hookPerVariationPerSet;$("r_setSize").value=RATE.setSize;
   $("r_travel").value=RATE.travelPerPersonDay;$("r_rush").value=RATE.rush;$("r_mashup").value=RATE.mashup;
-  $("r_resize").value=RATE.resize;$("r_wl").value=RATE.whitelistPerHandlePerMonth;
+  $("r_resize").value=RATE.resize;$("r_wl").value=RATE.whitelistPerHandlePerMonth;$("r_carousel").value=RATE.carouselSet||0;$("r_endcard").value=RATE.endCardSet||0;
   $("r_minStreet").value=RATE.minAssets.street_interview;$("r_minPod").value=RATE.minAssets.podcast;$("r_minUgc").value=RATE.minAssets.ugc;
   renderRateExtras();$("rateOverlay").classList.add("show");sPanel.classList.remove("open");
 }
@@ -1475,6 +1511,7 @@ function saveRateCard(){
   RATE.setSize=Math.max(1,num("r_setSize",RATE.setSize));RATE.travelPerPersonDay=num("r_travel",RATE.travelPerPersonDay);
   RATE.rush=num("r_rush",RATE.rush);RATE.mashup=num("r_mashup",RATE.mashup);RATE.resize=num("r_resize",RATE.resize);
   RATE.whitelistPerHandlePerMonth=num("r_wl",RATE.whitelistPerHandlePerMonth);
+  RATE.carouselSet=num("r_carousel",RATE.carouselSet||0); RATE.endCardSet=num("r_endcard",RATE.endCardSet||0);
   RATE.minAssets.street_interview=num("r_minStreet",RATE.minAssets.street_interview);
   RATE.minAssets.podcast=num("r_minPod",RATE.minAssets.podcast);RATE.minAssets.ugc=num("r_minUgc",RATE.minAssets.ugc);
   rateExtras=collectExtras();
